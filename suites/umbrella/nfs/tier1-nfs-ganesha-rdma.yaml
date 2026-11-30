@@ -11,7 +11,8 @@
 #                                   with ceph-common, ceph-fuse, admin keyring
 #
 # All tests use enable_rdma: true with proto=rdma for client mounts.
-# Direct daemon mounts only (no VIP/ingress RDMA tests yet).
+# Part C (capability): IBMCEPH-14086 discover-then-run bond checks.
+#   Single-NIC hosts may soft-SKIP bond_rdma_accept (log SKIP, return 0).
 # Tests are sorted by number of clients required: 1-client, 2-client, 3+ client.
 #
 #===============================================================================================
@@ -402,3 +403,35 @@ tests:
         clients: 1
         port: "2049"
         rdma_port: "20049"
+
+  # --- Part C: RDMA NIC capability (IBMCEPH-14086) ---
+
+  - test:
+      name: NFS RDMA Capability - list-rdma inventory
+      module: test_nfs_rdma_capability.py
+      desc: Discover RDMA devices on NFS hosts; fail if all empty
+      abort-on-fail: false
+      config:
+        scenario: list_rdma_inventory
+
+  - test:
+      name: NFS RDMA Capability - bond RDMA accept
+      module: test_nfs_rdma_capability.py
+      desc: keepalive-only VIP on RDMA bond (existing or synth); SKIP if no bond/spare
+      abort-on-fail: false
+      config:
+        scenario: bond_rdma_accept
+        nfs_name: rdma-cap-accept
+        port: "21050"
+        rdma_port: "31050"
+
+  - test:
+      name: NFS RDMA Capability - bond non-RDMA reject
+      module: test_nfs_rdma_capability.py
+      desc: non-RDMA bond + enable-rdma expect health reject; soft-SKIP if unsupported
+      abort-on-fail: false
+      config:
+        scenario: bond_non_rdma_reject
+        nfs_name: rdma-cap-reject
+        port: "21051"
+        rdma_port: "31051"

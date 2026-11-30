@@ -340,8 +340,9 @@ def _delete_exports_and_subvols(client, nfs_name, export_paths):
 def _full_cleanup(client, clients, nfs_name, export_paths, mount_points):
     """Best-effort cleanup of mounts, exports, and cluster.
 
-    After cleanup, fails the active MGR to force a clean mgr state for
-    subsequent tests (avoids stale NFS module state).
+    Do not ``ceph mgr fail`` here: a create issued before the new active
+    mgr/cephadm is fully ready leaves ``nfs.<name>`` stuck at 0/1 with
+    REFRESHED ``-`` (reproduced on umbrella 21.1.1 / Dell).
 
     Args:
         mount_points: list of mount path strings, or a single string.
@@ -357,13 +358,6 @@ def _full_cleanup(client, clients, nfs_name, export_paths, mount_points):
                 pass
     _delete_exports_and_subvols(client, nfs_name, export_paths)
     _delete_cluster(client, nfs_name)
-
-    # Failover MGR to clear any stale NFS module state
-    try:
-        client.exec_command(sudo=True, cmd="ceph mgr fail", check_ec=False)
-        sleep(5)
-    except Exception:
-        pass
 
 
 def _pre_cleanup_checks(rados_obj, start_time):
@@ -489,6 +483,7 @@ def _log_setup_details(client, nfs_name):
 
 def _wait_for_nfs_service(client, nfs_name, timeout=120):
     """Poll until NFS service is running."""
+    last = ""
     for w in WaitUntil(timeout=timeout, interval=10):
         try:
             out, _ = client.exec_command(
@@ -496,15 +491,17 @@ def _wait_for_nfs_service(client, nfs_name, timeout=120):
                 cmd=f"ceph orch ls --service-name nfs.{nfs_name} --format json",
                 timeout=30,
             )
-            services = json.loads(out)
+            last = (out or "").strip()
+            services = json.loads(last) if last else []
             if services and services[0].get("status", {}).get("running", 0) > 0:
                 log.info("NFS service nfs.%s is running", nfs_name)
                 return
-        except Exception:
-            pass
+        except Exception as e:
+            last = f"{last} ({e})"
     if w.expired:
         raise OperationFailedError(
-            f"NFS service nfs.{nfs_name} not running after {timeout}s"
+            f"NFS service nfs.{nfs_name} not running after {timeout}s; "
+            f"last orch ls: {last[:500]}"
         )
 
 
@@ -1112,11 +1109,6 @@ def scenario_enable_rdma_on_existing(ceph_cluster, config):
                 pass
         _delete_exports_and_subvols(client, nfs_name, exports_created)
         _delete_cluster(client, nfs_name)
-        try:
-            client.exec_command(sudo=True, cmd="ceph mgr fail", check_ec=False)
-            sleep(5)
-        except Exception:
-            pass
 
 
 def scenario_custom_rdma_port(ceph_cluster, config):
@@ -1379,11 +1371,6 @@ def scenario_tcp_and_rdma_coexist(ceph_cluster, config):
                 pass
         _delete_exports_and_subvols(clients[0], nfs_name, exports_created)
         _delete_cluster(clients[0], nfs_name)
-        try:
-            clients[0].exec_command(sudo=True, cmd="ceph mgr fail", check_ec=False)
-            sleep(5)
-        except Exception:
-            pass
 
 
 def scenario_single_client_dual_proto(ceph_cluster, config):
@@ -1503,11 +1490,6 @@ def scenario_single_client_dual_proto(ceph_cluster, config):
                 pass
         _delete_exports_and_subvols(client, nfs_name, exports_created)
         _delete_cluster(client, nfs_name)
-        try:
-            client.exec_command(sudo=True, cmd="ceph mgr fail", check_ec=False)
-            sleep(5)
-        except Exception:
-            pass
 
 
 # ---------------------------------------------------------------------------

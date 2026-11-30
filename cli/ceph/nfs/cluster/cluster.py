@@ -30,6 +30,7 @@ class Cluster(Cli):
         enable_rdma=False,
         rdma_port=None,
         enable_virtual_server=False,
+        ingress_mode=None,
         **kwargs,
     ):
         """
@@ -44,6 +45,8 @@ class Cluster(Cli):
             rdma_port (int|str|None): RDMA listener port (--rdma_port)
             enable_virtual_server (bool): Pass --enable-virtual-server for
                 multi-network NFS (Regional File Mount / Virtual Server).
+            ingress_mode (str|None): When ha is set, pass --ingress_mode
+                (default|keepalive-only|haproxy-standard|haproxy-protocol).
             **kwargs: Additional keyword arguments.
             If nfs_version=3 is provided and ceph version > 19.2.1-300,
                     --enable-nfsv3 flag will be added
@@ -70,6 +73,8 @@ class Cluster(Cli):
         cmd = "{0} create {1} '{2}'".format(self.base_cmd, name, nfs_server)
         if ha:
             cmd += " --ingress --virtual-ip {0}".format(vip)
+            if ingress_mode:
+                cmd += f" --ingress_mode {ingress_mode}"
 
         if enable_rdma:
             cmd += " --enable-rdma"
@@ -108,7 +113,12 @@ class Cluster(Cli):
 
         # Explicit params above own these flags; filter so a shared kwargs dict
         # remains available to callers without mutating reserved keys.
-        reserved = {"enable_virtual_server", "rdma_port", "nfs_version"}
+        reserved = {
+            "enable_virtual_server",
+            "rdma_port",
+            "nfs_version",
+            "ingress_mode",
+        }
         passthrough = {k: v for k, v in kwargs.items() if k not in reserved}
         cmd = "".join(cmd + build_cmd_from_args(**passthrough))
         try:
